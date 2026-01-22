@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>FNAF: The Definitive Realistic Edition</title>
+    <style>
+        /* --- CONFIGURATION GÉNÉRALE --- */
+        body { 
+            background: #050505; color: #ddd; font-family: 'Courier New', monospace; 
+            overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            margin: 0; user-select: none; height: 100vh;
+        }
+        
+        #game-container { 
+            position: relative; 
+            width: 95vw; 
+            height: 60vh; 
+            background: #000; 
+            border: 3px solid #222; 
+            overflow: hidden; 
+            box-shadow: 0 0 80px rgba(0,0,0,0.9);
+            touch-action: none; 
+        }
+
+        /* NOUVEAU : Le Vignettage (Coins sombres) */
+        #game-container::after {
+            content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            box-shadow: inset 0 0 150px rgba(0,0,0,0.9); pointer-events: none; z-index: 150;
+        }
+        
+        /* --- LE BUREAU --- */
+        #office { 
+            width: 100%; height: 100%; 
+            display: flex; flex-direction: column; justify-content: flex-end; align-items: center; 
+            background-image: url('bureau.png'); 
+            background-size: 115% 100%; 
+            background-position: center; 
+            transition: background-position 0.08s ease-out, filter 0.3s, transform 0.3s; /* Transition pour se cacher */
+            filter: brightness(0.7) contrast(1.1); 
+        }
+        
+        /* Animation Flicker (Lumière qui saute) */
+        @keyframes flicker {
+            0% { opacity: 0.9; } 5% { opacity: 0.5; } 10% { opacity: 0.8; }
+            15% { opacity: 0.2; } 20% { opacity: 0.9; } 100% { opacity: 1; }
+        }
+        .flicker-active { animation: flicker 0.2s infinite; }
+
+        .light-on-l { 
+            box-shadow: inset 450px 0 200px rgba(255, 200, 120, 0.3); 
+            filter: brightness(1.1) contrast(1.2) !important; 
+        }
+        .light-on-r { 
+            box-shadow: inset -450px 0 200px rgba(255, 200, 120, 0.3); 
+            filter: brightness(1.1) contrast(1.2) !important; 
+        }
+
+        /* --- INTERFACE (HUD) --- */
+        #ui { 
+            position: absolute; top: 20px; left: 25px; z-index: 200; pointer-events: none; 
+            text-shadow: 2px 2px 4px #000; font-weight: bold; letter-spacing: 1px;
+        }
+        .hud-time { font-size: 32px; color: #eee; }
+        .hud-power { font-size: 20px; color: #ccc; margin-bottom: 5px; }
+        #usage-meter { font-size: 16px; margin-bottom: 15px; }
+        
+        .vent-container { 
+            width: 160px; border: 3px solid #444; background: rgba(0,0,0,0.7); padding: 3px; 
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+        .vent-bar { width: 100%; height: 12px; background: linear-gradient(to right, #0f0, #5f5); transition: width 0.5s; }
+        .vent-label { font-size: 10px; color: #888; text-align: center; margin-top: 2px; }
+
+        /* --- CAMÉRAS --- */
+        #camera-monitor { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #050505; z-index: 50; }
+        #cam-view { width: 100%; height: 100%; object-fit: cover; filter: contrast(1.3) brightness(0.7) sepia(0.3) grayscale(0.2); }
+        
+        #scanlines {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 70;
+            background: repeating-linear-gradient(transparent 0px, transparent 2px, rgba(0,0,0,0.3) 3px, rgba(0,0,0,0.3) 4px);
+            opacity: 0.7;
+        }
+
+        #map-container { 
+            position: absolute; bottom: 30px; right: 30px; 
+            width: 250px; height: 180px; 
+            background: rgba(0,15,0,0.9); border: 2px solid #4a4; 
+            z-index: 100; box-shadow: 0 0 20px rgba(0,255,0,0.15);
+            backdrop-filter: blur(5px);
+        }
+        .cam-btn { 
+            position: absolute; width: 42px; height: 28px; 
+            background: #0a0a0a; border: 1px solid #4a4; color: #4a4; 
+            font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; 
+            pointer-events: auto; font-weight: bold; transition: 0.2s;
+        }
+        .cam-btn:hover { background: #131; color: #7f7; }
+        .selected { background: #4a4 !important; color: #000 !important; box-shadow: 0 0 15px #4a4; }
+        
+        .reboot-btn {
+             position:absolute; bottom:10px; left:50%; transform: translateX(-50%);
+             font-size:10px; padding: 5px 15px; background:#020; border:1px solid #4a4; color:#4a4;
+             cursor: pointer; pointer-events: auto; font-weight: bold;
+        }
+        .reboot-btn:hover { background: #040; }
+
+        /* Positions boutons Map */
+        #c1 { top: 15px; left: 100px; }
+        #c2 { top: 60px; left: 20px; } 
+        #c3 { top: 60px; right: 20px; }
+        #c4 { bottom: 45px; left: 50px; }
+        #c5 { bottom: 45px; right: 50px; }
+        #c6 { top: 85px; left: 100px; }
+
+        /* --- ÉLÉMENTS DE JEU --- */
+        .robot-layer, .office-robot, #static-overlay { position: absolute; pointer-events: none; }
+        .robot-layer { bottom: 0; height: 80%; display: none; z-index: 55; filter: contrast(1.1) brightness(0.8); }
+        .office-robot { bottom: 0; height: 92%; z-index: 10; display: none; filter: brightness(0.9); }
+        #static-overlay { top: 0; left: 0; width: 100%; height: 100%; opacity: 0.1; z-index: 60; background: url('https://media.giphy.com/media/oEI9uWUic9Zf2/giphy.gif'); }
+
+        /* --- CONTRÔLES --- */
+        .controls { width: 100%; padding: 25px; display: flex; justify-content: space-between; box-sizing: border-box; z-index: 20; }
+        .side-panel { display: flex; flex-direction: column; gap: 12px; }
+        
+        .ctrl-btn { 
+            background: linear-gradient(#333, #222); color: #ccc; border: 2px solid #444; padding: 12px 15px; 
+            font-family: inherit; font-size: 12px; font-weight: bold; cursor: pointer; text-transform: uppercase;
+            box-shadow: 0 3px 5px rgba(0,0,0,0.5); transition: 0.1s;
+            text-shadow: 1px 1px 1px #000;
+        }
+        .ctrl-btn:active { transform: translateY(2px); box-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+        
+        .monitor-btn { height: 70px; align-self: flex-end; width: 220px; border-color: #4a4; color: #4a4; font-size: 14px; }
+        .hide-btn { align-self: center; margin-bottom: 10px; border-color: #668; color: #aad; }
+
+        .active-door { background: linear-gradient(#700, #500) !important; border-color: #f00 !important; color: white; box-shadow: 0 0 20px #f00; }
+        .active-light { background: linear-gradient(#880, #660) !important; border-color: #ff0 !important; color: white; box-shadow: 0 0 20px #ff0; }
+
+        /* --- ECRANS SPECIAUX --- */
+        #jumpscare { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999; background: black; }
+        .close-monitor-btn { position:absolute; bottom:30px; left:30px; z-index:200; background:#500; border:2px solid red; color:white; padding: 10px 20px; font-weight: bold; cursor: pointer; }
+
+        /* NOUVEAU : Ecran Start */
+        #start-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: black; z-index: 1000; display: flex; align-items: center; justify-content: center;
+        }
+        #start-btn {
+            background: transparent; border: 2px solid #fff; color: #fff; padding: 20px 40px;
+            font-size: 24px; font-family: 'Courier New'; cursor: pointer;
+        }
+        #start-btn:hover { background: #fff; color: #000; }
+    </style>
+</head>
+<body>
+
+<div id="start-screen">
+    <button id="start-btn" onclick="startGame()">LANCER LA NUIT</button>
+</div>
+
+<div id="ui">
+    <div class="hud-time"><span id="clock">12</span> AM</div>
+    <div class="hud-power">ÉNERGIE: <span id="power">100</span>%</div>
+    <div id="usage-meter">USAGE: <span id="usage-dots" style="color:#0f0">I</span></div>
+    
+    <div class="vent-container">
+        <div id="vent-fill" class="vent-bar"></div>
+        <div class="vent-label">SYSTÈME DE VENTILATION</div>
+    </div>
+</div>
+
+<div id="game-container">
+    <div id="office">
+        <img id="off-robot-l" class="office-robot" src="robot1.png" style="left:-50px;">
+        <img id="off-robot-r" class="office-robot" src="robot3.png" style="right:-50px;">
+
+        <div class="controls">
+            <div class="side-panel">
+                <button id="btn-door-l" class="ctrl-btn" onclick="toggleDoor('L')">PORTE GAUCHE</button>
+                <button id="btn-light-l" class="ctrl-btn" ontouchstart="setLight('L',true)" ontouchend="setLight('L',false)" onmousedown="setLight('L',true)" onmouseup="setLight('L',false)">LUMIÈRE G</button>
+            </div>
+
+            <div style="display:flex; flex-direction:column; justify-content:flex-end;">
+                <button id="btn-hide" class="ctrl-btn hide-btn" ontouchstart="hidePlayer(true)" ontouchend="hidePlayer(false)" onmousedown="hidePlayer(true)" onmouseup="hidePlayer(false)">SE CACHER</button>
+                <button class="ctrl-btn monitor-btn" onclick="toggleCams()">OUVRIR MONITEUR</button>
+            </div>
+
+            <div class="side-panel">
+                <button id="btn-door-r" class="ctrl-btn" onclick="toggleDoor('R')">PORTE DROITE</button>
+                <button id="btn-light-r" class="ctrl-btn" ontouchstart="setLight('R',true)" ontouchend="setLight('R',false)" onmousedown="setLight('R',true)" onmouseup="setLight('R',false)">LUMIÈRE D</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="camera-monitor">
+        <img id="cam-view" src="cam1.png">
+        
+        <img id="v-robot1" class="robot-layer" src="robot1.png" style="left:12%">
+        <img id="v-robot2" class="robot-layer" src="robot2.png" style="left:38%">
+        <img id="v-robot3" class="robot-layer" src="robot3.png" style="right:38%">
+        <img id="v-robot4" class="robot-layer" src="robot4.png" style="right:12%">
+        
+        <div id="static-overlay"></div>
+        <div id="scanlines"></div>
+
+        <div id="map-container">
+            <div class="cam-btn" id="c1" onclick="changeCam(1)">CAM 01</div>
+            <div class="cam-btn" id="c2" onclick="changeCam(2)">CAM 02</div>
+            <div class="cam-btn" id="c3" onclick="changeCam(3)">CAM 03</div>
+            <div class="cam-btn" id="c4" onclick="changeCam(4)">CAM 04</div>
+            <div class="cam-btn" id="c5" onclick="changeCam(5)">CAM 05</div>
+            <div class="cam-btn" id="c6" onclick="changeCam(6)">CAM 06</div>
+            <button class="reboot-btn" onclick="rebootVent()">REBOOT VENT SYSTEM</button>
+        </div>
+        
+        <button class="close-monitor-btn" onclick="toggleCams()">FERMER MONITEUR</button>
+    </div>
+</div>
+
+<div id="jumpscare"><img src="jumpscare.png" style="width:100%; height:100%; object-fit:cover;"></div>
+
+<script>
+    // --- VARIABLES ---
+    let power = 100.0, vent = 100.0, hour = 12, gameSeconds = 0;
+    let gameActive = false, camOpen = false, currentCam = 1;
+    let doorL = false, doorR = false, lightL = false, lightR = false;
+    let isHidden = false;
+    let aiPos = [1, 1, 1, 1]; 
+    let aiSpeed = 4000; 
+    let ambienceInterval = null;
+
+    // --- AUDIO CONTEXT ---
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioContext();
+
+    // Fonction de démarrage (Pour autoriser le son)
+    function startGame() {
+        if(ctx.state === 'suspended') ctx.resume();
+        document.getElementById('start-screen').style.display = 'none';
+        gameActive = true;
+        startAmbience();
+        aiLoop();
+        gameLoop();
+    }
+
+    // NOUVEAU : Ambiance sonore continue
+    function startAmbience() {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'lowshelf'; 
+        osc.frequency.setValueAtTime(60, ctx.currentTime);
+        gain.gain.value = 0.03; // Volume bas
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        
+        // Ajoute un léger souffle (bruit blanc filtré)
+        const bufferSize = ctx.sampleRate * 2;
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for(let i=0; i<bufferSize; i++) data[i] = Math.random() * 2 - 1;
+        
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+        const noiseGain = ctx.createGain();
+        noiseGain.gain.value = 0.02;
+        noise.connect(noiseGain);
+        noiseGain.connect(ctx.destination);
+        noise.start();
+    }
+    
+    function playSound(type) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (type === 'door') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(120, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(40, ctx.currentTime + 0.4);
+            gain.gain.setValueAtTime(0.2, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+            osc.start(); osc.stop(ctx.currentTime + 0.4);
+        } else if (type === 'blip') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1200, ctx.currentTime);
+            gain.gain.setValueAtTime(0.05, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+            osc.start(); osc.stop(ctx.currentTime + 0.08);
+        } else if (type === 'static') {
+            const bufferSize = ctx.sampleRate * 0.3;
+            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+            const noise = ctx.createBufferSource();
+            noise.buffer = buffer;
+            const noiseGain = ctx.createGain();
+            noiseGain.gain.value = 0.08;
+            noise.connect(noiseGain);
+            noiseGain.connect(ctx.destination);
+            noise.start();
+        } else if (type === 'scream') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(300, ctx.currentTime);
+            osc.frequency.linearRampToValueAtTime(1500, ctx.currentTime + 0.2);
+            osc.frequency.linearRampToValueAtTime(400, ctx.currentTime + 1.5);
+            gain.gain.setValueAtTime(0, ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 0.1);
+            gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.5);
+            osc.start(); osc.stop(ctx.currentTime + 1.5);
+        }
+    }
+
+  // --- EFFET PANORAMIQUE (SOURIS + TACTILE) ---
+    const container = document.getElementById('game-container');
+    const office = document.getElementById('office');
+
+    function handleMove(clientX) {
+        if(camOpen || !gameActive) return;
+        const rect = container.getBoundingClientRect();
+        const x = (clientX - rect.left) / rect.width * 100;
+        office.style.backgroundPosition = `${x}% center`;
+    }
+
+    container.addEventListener('mousemove', (e) => handleMove(e.clientX));
+
+    container.addEventListener('touchmove', (e) => {
+        if (e.touches.length > 0) {
+            handleMove(e.touches[0].clientX);
+            e.preventDefault();
+        }
+    }, { passive: false });
+
+    // --- ACTIONS DU JOUEUR ---
+    function toggleDoor(s) {
+        if(!gameActive || isHidden) return;
+        playSound('door');
+        if(s==='L') { doorL = !doorL; document.getElementById('btn-door-l').classList.toggle('active-door'); }
+        else { doorR = !doorR; document.getElementById('btn-door-r').classList.toggle('active-door'); }
+    }
+
+    function setLight(s, state) {
+        if(!gameActive || isHidden) return;
+        if(state) playSound('blip');
+        if(s==='L') { 
+            lightL = state; 
+            document.getElementById('office').classList.toggle('light-on-l', state); 
+            document.getElementById('btn-light-l').classList.toggle('active-light', state);
+        } else { 
+            lightR = state; 
+            document.getElementById('office').classList.toggle('light-on-r', state); 
+            document.getElementById('btn-light-r').classList.toggle('active-light', state);
+        }
+        updateOfficeRobots();
+    }
+    
+    // NOUVEAU : Fonction Se Cacher Améliorée (Visuel + Flou)
+    function hidePlayer(state) {
+        if(!gameActive || camOpen) return;
+        isHidden = state;
+        
+        if(state) {
+            // Effet visuel : Assombrir + Flou + Zoom (impression d'être sous la table)
+            office.style.filter = "brightness(0.15) blur(2px)";
+            office.style.transform = "scale(1.2) translateY(50px)";
+            setLight('L', false); setLight('R', false); // Coupe les lumières
+        } else {
+            office.style.filter = "brightness(0.7) contrast(1.1)";
+            office.style.transform = "scale(1)";
+        }
+    }
+
+    function toggleCams() {
+        if(!gameActive || isHidden) return;
+        playSound('blip');
+        camOpen = !camOpen;
+        document.getElementById('camera-monitor').style.display = camOpen ? 'block' : 'none';
+        if(camOpen) { playSound('static'); triggerStatic(); updateCamDisplay(); }
+    }
+
+    function changeCam(n) {
+        if(currentCam === n || !gameActive) return;
+        playSound('blip'); playSound('static');
+        currentCam = n;
+        
+        const s = document.getElementById('static-overlay');
+        s.style.opacity = "1"; 
+        document.querySelectorAll('.robot-layer').forEach(r => r.style.display = 'none');
+        
+        setTimeout(() => {
+            s.style.opacity = "0.15";
+            updateCamDisplay();
+        }, 350);
+    }
+
+    function rebootVent() {
+        if(!gameActive) return;
+        playSound('blip');
+        vent = 100;
+        document.getElementById('vent-fill').style.background = "linear-gradient(to right, #0f0, #5f5)";
+    }
+
+    // --- VISUELS ---
+    function triggerStatic() {
+        const s = document.getElementById('static-overlay');
+        s.style.opacity = "0.9";
+        setTimeout(() => s.style.opacity = "0.15", 250);
+    }
+
+    function updateCamDisplay() {
+        document.getElementById('cam-view').src = "cam" + currentCam + ".png";
+        document.querySelectorAll('.cam-btn').forEach(b => b.classList.remove('selected'));
+        document.getElementById('c' + currentCam).classList.add('selected');
+        
+        for(let i=0; i<4; i++) {
+            document.getElementById('v-robot'+(i+1)).style.display = (aiPos[i] === currentCam) ? 'block' : 'none';
+        }
+    }
+
+    function updateOfficeRobots() {
+        document.getElementById('off-robot-l').style.display = (lightL && (aiPos[0]===7 || aiPos[1]===7)) ? 'block' : 'none';
+        document.getElementById('off-robot-r').style.display = (lightR && (aiPos[2]===7 || aiPos[3]===7)) ? 'block' : 'none';
+        
+        let danger = (aiPos[0]===7 || aiPos[1]===7 || aiPos[2]===7 || aiPos[3]===7);
+        if(danger) document.getElementById('office').classList.add('flicker-active');
+        else document.getElementById('office').classList.remove('flicker-active');
+    }
+
+    // --- BOUCLES DE JEU ---
+    function gameLoop() {
+        // Cette boucle remplace le setInterval pour plus de contrôle
+        let loop = setInterval(() => {
+            if(!gameActive) { clearInterval(loop); return; }
+
+            // 1. Calcul Énergie
+            let drain = 0.1;
+            let usageLevel = 1;
+            
+            if(doorL) { drain += 0.35; usageLevel++; }
+            if(doorR) { drain += 0.35; usageLevel++; }
+            if(lightL) { drain += 0.25; usageLevel++; }
+            if(lightR) { drain += 0.25; usageLevel++; }
+            if(camOpen) { drain += 0.45; usageLevel++; }
+            
+            let dots = "I".repeat(usageLevel);
+            let usageElem = document.getElementById('usage-dots');
+            usageElem.innerText = dots;
+            usageElem.style.color = usageLevel > 3 ? "red" : (usageLevel > 2 ? "yellow" : "#0f0");
+
+            power -= drain;
+            document.getElementById('power').innerText = Math.floor(power);
+
+            // NOUVEAU : Panne de Courant
+            if(power <= 0) {
+                triggerPowerOutage();
+                return;
+            }
+
+            // 2. Ventilation
+            vent -= (camOpen ? 1.8 : 0.7);
+            const vBar = document.getElementById('vent-fill');
+            vBar.style.width = Math.max(0, vent) + "%";
+            if(vent < 35) vBar.style.background = "#d00";
+
+            // 3. Heure
+            gameSeconds++;
+            if(gameSeconds >= 45) {
+                gameSeconds = 0;
+                hour = (hour === 12) ? 1 : hour + 1;
+                document.getElementById('clock').innerText = hour;
+                aiSpeed = Math.max(2000, aiSpeed - 300); 
+                if(hour === 6) win();
+            }
+
+            if(vent <= 0) gameOver("ASPHYXIE. VENTILATION CRITIQUE.");
+
+        }, 1000);
+    }
+
+    function aiLoop() {
+        if(!gameActive) return;
+
+        aiPos = aiPos.map((p, i) => {
+            if(Math.random() > 0.3) {
+                if(p > 1 && p < 7 && Math.random() < 0.15) return p - 1;
+
+                // NOUVEAU : Si le robot bouge et qu'on le regarde -> Static
+                let oldP = p;
+                p++; 
+                if(camOpen && currentCam === oldP) triggerStatic(); // Glitch caméra
+
+                if(p > 7) { 
+                    let doorClosed = (i < 2) ? doorL : doorR;
+                    
+                    if(doorClosed) {
+                        playSound('door'); 
+                        return 1; 
+                    } else {
+                        // NOUVEAU : Logique de cachette 100% efficace
+                        if(isHidden) {
+                            // Le robot attend, ou part s'il s'ennuie (50% de chance)
+                            if(Math.random() > 0.5) return 1; // Il repart !
+                            return 7; // Il attend encore un peu
+                        }
+                        triggerJumpscare(); 
+                        return p;
+                    }
+                }
+                return p;
+            }
+            return p;
+        });
+        
+        if(camOpen) updateCamDisplay();
+        updateOfficeRobots();
+        setTimeout(aiLoop, aiSpeed);
+    }
+
+    // --- EVENEMENTS SPECIAUX ---
+    
+    // NOUVEAU : Séquence de Panne de Courant
+    function triggerPowerOutage() {
+        gameActive = false; // Stoppe le jeu
+        if(camOpen) toggleCams(); // Ferme les caméras
+        
+        // Tout éteindre
+        document.getElementById('ui').style.display = 'none';
+        document.querySelector('.controls').style.display = 'none';
+        office.style.backgroundImage = 'none';
+        office.style.backgroundColor = 'black';
+        office.style.filter = "brightness(0)";
+        
+        // Attente angoissante
+        setTimeout(() => {
+            // Son de boîte à musique ou pas de métal dans le noir (optionnel)
+            // Puis Jumpscare aléatoire entre 3 et 8 secondes
+            let delay = 3000 + Math.random() * 5000;
+            setTimeout(triggerJumpscare, delay);
+        }, 1000);
+    }
+
+    function triggerJumpscare() {
+        gameActive = false;
+        playSound('scream');
+        
+        const jsElement = document.getElementById('jumpscare');
+        jsElement.style.display = 'block';
+        jsElement.style.backgroundColor = "white";
+        setTimeout(() => { jsElement.style.backgroundColor = "black"; }, 50);
+
+        document.body.style.animation = "shake 0.1s infinite"; 
+        
+        let flash = setInterval(() => {
+            jsElement.style.opacity = jsElement.style.opacity === "0.7" ? "1" : "0.7";
+        }, 30);
+
+        setTimeout(() => { 
+            clearInterval(flash);
+            location.reload(); 
+        }, 2500);
+    }
+
+    function gameOver(msg) {
+        gameActive = false;
+        alert(msg);
+        location.reload();
+    }
+
+    function win() {
+        gameActive = false;
+        const osc = ctx.createOscillator(); osc.frequency.setValueAtTime(523.25, ctx.currentTime); osc.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.5);
+        setTimeout(() => {
+             alert("6:00 AM - NUIT TERMINÉE ! Beau travail.");
+             location.reload();
+        }, 500);
+    }
+
+    document.head.insertAdjacentHTML('beforeend', `<style>@keyframes shake { 0% { transform: translate(1px, 1px) rotate(0deg); } 10% { transform: translate(-1px, -2px) rotate(-1deg); } 20% { transform: translate(-3px, 0px) rotate(1deg); } 30% { transform: translate(3px, 2px) rotate(0deg); } 40% { transform: translate(1px, -1px) rotate(1deg); } 50% { transform: translate(-1px, 2px) rotate(-1deg); } 60% { transform: translate(-3px, 1px) rotate(0deg); } 70% { transform: translate(3px, 1px) rotate(-1deg); } 80% { transform: translate(-1px, -1px) rotate(1deg); } 90% { transform: translate(1px, 2px) rotate(0deg); } 100% { transform: translate(1px, -2px) rotate(-1deg); } }</style>`);
+</script>
+</body>
+</html>
